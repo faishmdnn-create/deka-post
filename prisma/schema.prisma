@@ -1,0 +1,185 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  username            String               @unique
+  passwordHash        String
+  fullName            String
+  role                String               @default("FREE") // GUEST, FREE, PRO, PREMIUM, ADMIN
+  emailVerified       Boolean              @default(false)
+  verificationToken   String?
+  resetToken          String?
+  resetTokenExpiresAt DateTime?
+  creditBalance       Int                  @default(25)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  subscriptions       Subscription[]
+  creditLedgers       CreditLedger[]
+  transactions        PaymentTransaction[]
+  jobs                ProcessingJob[]
+  savedTools          SavedTool[]
+  auditLogs           AuditLog[]
+}
+
+model Plan {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  name            String
+  description     String
+  type            String   // SUBSCRIPTION | CREDIT_PACK
+  roleGranted     String?  // PRO | PREMIUM
+  priceIdr        Int
+  priceUsdCents   Int
+  billingDays     Int?
+  creditsIncluded Int      @default(0)
+  maxFileSizeMb   Int      @default(25)
+  dailyQuota      Int      @default(20)
+  featuresJson    String   @default("[]")
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  subscriptions   Subscription[]
+  transactions    PaymentTransaction[]
+}
+
+model Subscription {
+  id        String   @id @default(cuid())
+  userId    String
+  planId    String
+  status    String   @default("ACTIVE") // ACTIVE, EXPIRED, CANCELLED
+  startsAt  DateTime @default(now())
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      Plan     @relation(fields: [planId], references: [id])
+
+  @@index([userId, status])
+}
+
+model CreditLedger {
+  id             String   @id @default(cuid())
+  userId         String
+  amount         Int      // positive = credit/refund, negative = deduction
+  balanceAfter   Int
+  type           String   // SIGNUP_BONUS, TOPUP, TOOL_USAGE, REFUND, ADMIN_ADJUSTMENT
+  referenceId    String?
+  idempotencyKey String   @unique
+  description    String
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model PaymentTransaction {
+  id            String    @id @default(cuid())
+  userId        String
+  planId        String
+  invoiceNumber String    @unique
+  gateway       String    // MIDTRANS, MAYAR, XENDIT
+  gatewayRef    String?
+  amountIdr     Int
+  status        String    @default("PENDING") // PENDING, PAID, FAILED, EXPIRED, REFUNDED
+  checkoutUrl   String?
+  metadataJson  String?
+  verifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan          Plan      @relation(fields: [planId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model ToolConfig {
+  id             String   @id // unique toolId e.g. "json-formatter"
+  name           String
+  description    String
+  category       String   // MEDIA, IMAGE, FILE, AI, SOCIAL, DEVELOPER, PRODUCTIVITY
+  version        String   @default("1.0.0")
+  accessTier     String   @default("FREE") // FREE, PRO, PREMIUM
+  creditCost     Int      @default(0)
+  isActive       Boolean  @default(true)
+  processingMode String   @default("CLIENT") // CLIENT, SERVER, HYBRID
+  maxFileSizeMb  Int      @default(25)
+  sortOrder      Int      @default(0)
+  updatedAt      DateTime @updatedAt
+}
+
+model ProcessingJob {
+  id              String    @id @default(cuid())
+  userId          String?
+  toolId          String
+  status          String    @default("IDLE") // IDLE, UPLOADING, VALIDATING, QUEUED, PROCESSING, COMPLETED, FAILED
+  creditsCharged  Int       @default(0)
+  creditsRefunded Boolean   @default(false)
+  inputSummary    String?
+  outputSummary   String?
+  outputUrl       String?
+  errorMessage    String?
+  durationMs      Int?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([toolId, status])
+}
+
+model SavedTool {
+  id        String   @id @default(cuid())
+  userId    String
+  toolId    String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, toolId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  level     String   @default("INFO") // INFO, WARNING, PROMO
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  action      String
+  targetType  String
+  targetId    String?
+  detailsJson String?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
